@@ -12,5 +12,4 @@ public enum LengthValues
     NameMin = 3,
     PasswordMax = 50,
     PasswordMin = 8,
-
 }

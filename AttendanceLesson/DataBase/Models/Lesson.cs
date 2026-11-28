@@ -36,8 +36,8 @@ public class Lesson
     }
     public void SetFields (UpdateLesson dto)
     {
-        var updateGroup = typeof(Group).GetProperties();
-            foreach (var p in updateGroup)
+        var updateLesson = typeof(Lesson).GetProperties();
+            foreach (var p in updateLesson)
             {
                 var dtoProp = typeof(UpdateLesson).GetProperty(p.Name);
                 if (dtoProp == null) continue;

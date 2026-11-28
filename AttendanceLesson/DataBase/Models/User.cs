@@ -58,11 +58,12 @@ public class User
     public DateTime ArchivedAt { get;private set; }
     private User() {}
 
-    public User(string name, int roleId, string passwordHash)
+    public User(string name, int roleId, string passwordHash, int? groupId = null)
     {
         Name = name;
         RoleId = roleId;
         PasswordHash = passwordHash;
+        GroupId = groupId;
     }
 
     public void SetGroup(int groupId) => GroupId = groupId;

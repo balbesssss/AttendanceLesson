@@ -57,21 +57,28 @@ builder.Services.AddAuthorization(opt =>
     opt.AddPolicy("student", p=> p.RequireRole("student"));
 });
 builder.Services.AddRateLimiter(option=>
+{
     option.AddPolicy("token", http=>
     {
         var key = http.User.Identity?.Name 
             ?? http.Connection.RemoteIpAddress?.ToString() 
             ?? "anon";
-        return RateLimitPartition.GetTokenBucketLimiter(key, _=> new TokenBucketRateLimiterOptions
+        return RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
         {
             TokenLimit=100,
             ReplenishmentPeriod = TimeSpan.FromSeconds(10),
             TokensPerPeriod = 5,
             AutoReplenishment = true,
-            QueueLimit = 5,
+            QueueLimit = 0,
         });
-    })
-);
+    });
+    option.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.StatusCode = 429;
+        await context.HttpContext.Response.WriteAsJsonAsync(new { Message = "Too many requests" }, ct);
+    };
+});
+
 builder.Services.AddHostedService<SetAbsence>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<IPasswordHasher<CreateUser>, PasswordHasher<CreateUser>>();
@@ -146,12 +153,17 @@ app.MapGet("/users", async (AppDbContext db, CancellationToken ct) =>
     var users = await db.Users
         .AsNoTracking()
         .Include(u => u.Role)
-        .Select(u => new UserResponses
-        {
-            Id = u.Id,
-            Name = u.Name,
-            Role = u.Role!.Name,
-        }).ToArrayAsync(ct);
+        .Include(u=> u.Group)
+        .GroupBy(u=> u.Group)
+        .Select(g => new {
+            Group = g.Key.Name,
+            Students = g.Select( u => new UserResponses
+            {
+                Id = u.Id,
+                Name = u.Name,
+                Role = u.Role!.Name
+            }).ToArray()
+        }).ToArrayAsync();
 
     return Results.Ok(users);
 })
@@ -161,7 +173,7 @@ app.MapGet("/users", async (AppDbContext db, CancellationToken ct) =>
 
 app.MapPost("/users/", async (IPasswordHasher<CreateUser> hasher, AppDbContext db, CreateUser dto, CancellationToken ct) =>
 {
-    await db.Users.AddAsync(new User (dto.Name, dto.RoleId, hasher.HashPassword(dto, dto.Password)), ct);
+    await db.Users.AddAsync(new User (dto.Name, dto.RoleId, hasher.HashPassword(dto, dto.Password), dto.GroupId), ct);
     await db.SaveChangesAsync(ct);
     return Results.Created("/users","User is created");
 })
@@ -196,7 +208,7 @@ app.MapGet("/users/{userId}", async (AppDbContext db, int userId, CancellationTo
             Id = user.Id , 
             Name = user.Name,
             Role = user.Role.Name,
-            Group = user?.Group.Name ?? "not group",
+            Group = user.Group?.Name ?? "not group",
             IsArchived = user.IsArchive 
             })
         : Results.NotFound("User does not exist");
@@ -366,7 +378,7 @@ app.MapPost("/logbooks/", async (AppDbContext db ,ClaimsPrincipal claims, Create
 
     await db.Logbooks.AddAsync(new Logbook
     (
-        currentUser, DateTime.UtcNow, dto.UserId, dto.GroupId, dto.LessonId,
+        currentUser, DateTime.Now, dto.UserId, dto.GroupId, dto.LessonId,
         dto.AbsenceDuration, dto.IsPresent, dto.AbsenceReason
     ), ct);
 
@@ -531,7 +543,7 @@ app.MapGet("/users/me", async (AppDbContext db, ClaimsPrincipal claims, HttpCont
 .RequireRateLimiting("token")
 .RequireAuthorization();
 
-app.MapPost("/users/{id}archive", async (AppDbContext db, int id, CancellationToken ct) =>
+app.MapPost("/users/{id}/archive", async (AppDbContext db, int id, CancellationToken ct) =>
 {
     var user = await db.Users.FirstOrDefaultAsync(u=> u.Id == id, ct);
     if (user == null) return Results.NotFound();
@@ -591,6 +603,5 @@ app.MapPost("/schedules/", async (AppDbContext db, CreateSchedule dto, Cancellat
 })
 .RequireAuthorization("admin")
 .RequireRateLimiting("token");
-
 
 app.Run();

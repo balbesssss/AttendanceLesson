@@ -12,6 +12,6 @@ public class RefreshToken
         return Convert.ToBase64String(randomNumber)
             .Replace('+', '-')
             .Replace('/', '_')
-            .Replace("=", "");;
+            .Replace("=", "");
     }
 }

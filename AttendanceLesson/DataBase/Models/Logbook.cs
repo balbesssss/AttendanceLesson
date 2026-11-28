@@ -104,5 +104,6 @@ public enum Status
 {
     Overslept,
     PersonalReason,
-    Forgot
+    Forgot,
+    System
 }
