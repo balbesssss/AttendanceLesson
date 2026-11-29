@@ -72,7 +72,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.SetNull)
                 .IsRequired(false);
 
-            e.HasIndex(x => new {x.Name, x.GroupId}).IsUnique();
+            e.HasIndex(x => new { x.Name, x.GroupId }).IsUnique();
         });
 
         modelBuilder.Entity<Logbook>(e =>
@@ -129,7 +129,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(s => s.Group).WithMany().HasForeignKey(s => s.GroupId);
             e.HasOne(s => s.Lesson).WithMany().HasForeignKey(s => s.LessonId);
 
-            e.HasIndex(s=> new {s.GroupId, s.LessonId, s.Date, s.StartTime}).IsUnique();
+            e.HasIndex(s => new { s.GroupId, s.LessonId, s.Date, s.StartTime }).IsUnique();
             e.ToTable(t => t.HasCheckConstraint
             (
                 "ck_time",

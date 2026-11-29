@@ -61,6 +61,9 @@ namespace AttendanceLesson.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Name")
+                        .IsUnique();
+
                     b.HasIndex("TeacherId");
 
                     b.ToTable("Lessons");
@@ -102,8 +105,6 @@ namespace AttendanceLesson.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CreatedAt");
 
                     b.HasIndex("GroupId");
 
@@ -166,9 +167,10 @@ namespace AttendanceLesson.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GroupId");
-
                     b.HasIndex("LessonId");
+
+                    b.HasIndex("GroupId", "LessonId", "Date", "StartTime")
+                        .IsUnique();
 
                     b.ToTable("Schedules", t =>
                         {
@@ -184,7 +186,7 @@ namespace AttendanceLesson.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<DateTime>("ArchivedAt")
+                    b.Property<DateTime?>("ArchivedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("GroupId")
@@ -218,6 +220,9 @@ namespace AttendanceLesson.Migrations
                     b.HasIndex("GroupId");
 
                     b.HasIndex("RoleId");
+
+                    b.HasIndex("Name", "GroupId")
+                        .IsUnique();
 
                     b.ToTable("Users");
                 });

@@ -19,13 +19,13 @@ public class JWT
         };
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(cfg["JWT:Key"]!));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var tokem = new JwtSecurityToken(
+        var token = new JwtSecurityToken(
             issuer: cfg["JWT:Issuer"],
             audience: cfg["JWT:Audience"],
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(15),
             signingCredentials: creds
         );
-        return new JwtSecurityTokenHandler().WriteToken(tokem);
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 }
