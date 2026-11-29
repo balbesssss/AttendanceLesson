@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace AttendanceLesson.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261029074516_Initial")]
-    partial class Initial
+    [Migration("20261128160203_28")]
+    partial class _28
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -59,7 +59,12 @@ namespace AttendanceLesson.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int>("TeacherId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TeacherId");
 
                     b.ToTable("Lessons");
                 });
@@ -82,7 +87,7 @@ namespace AttendanceLesson.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+                        .HasDefaultValueSql("NOW()");
 
                     b.Property<int>("GroupId")
                         .HasColumnType("integer");
@@ -109,7 +114,7 @@ namespace AttendanceLesson.Migrations
 
                     b.HasIndex("UserPlaceId");
 
-                    b.HasIndex("UserId", "LessonId")
+                    b.HasIndex("UserId", "LessonId", "CreatedAt")
                         .IsUnique();
 
                     b.ToTable("Logbooks", t =>
@@ -139,6 +144,41 @@ namespace AttendanceLesson.Migrations
                     b.ToTable("Roles");
                 });
 
+            modelBuilder.Entity("AttendanceLesson.DataBase.Models.Schedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LessonId")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("LessonId");
+
+                    b.ToTable("Schedules", t =>
+                        {
+                            t.HasCheckConstraint("ck_time", "\"StartTime\" < \"EndTime\"");
+                        });
+                });
+
             modelBuilder.Entity("AttendanceLesson.DataBase.Models.User", b =>
                 {
                     b.Property<int>("Id")
@@ -147,8 +187,14 @@ namespace AttendanceLesson.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("GroupId")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("IsArchive")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -177,6 +223,17 @@ namespace AttendanceLesson.Migrations
                     b.HasIndex("RoleId");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("AttendanceLesson.DataBase.Models.Lesson", b =>
+                {
+                    b.HasOne("AttendanceLesson.DataBase.Models.User", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Teacher");
                 });
 
             modelBuilder.Entity("AttendanceLesson.DataBase.Models.Logbook", b =>
@@ -212,6 +269,25 @@ namespace AttendanceLesson.Migrations
                     b.Navigation("User");
 
                     b.Navigation("UserPlace");
+                });
+
+            modelBuilder.Entity("AttendanceLesson.DataBase.Models.Schedule", b =>
+                {
+                    b.HasOne("AttendanceLesson.DataBase.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AttendanceLesson.DataBase.Models.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Group");
+
+                    b.Navigation("Lesson");
                 });
 
             modelBuilder.Entity("AttendanceLesson.DataBase.Models.User", b =>

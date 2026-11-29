@@ -1,9 +1,9 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace AttendanceLesson.DTO;
 
-public class Login
-{
-    public string Name { get; set; }
-    public string Password {get;set;}
-}
+public record Login
+(
+    [Required, StringLength(50, MinimumLength = 3)] string Name,
+    [Required, StringLength(100, MinimumLength = 8)] string Password
+);

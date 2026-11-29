@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Logbook> Logbooks => Set<Logbook>();
+    public DbSet<Schedule> Schedules => Set<Schedule>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,6 +40,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Name)
                 .IsRequired()
                 .HasMaxLength(200);
+            e.Property(l=> l.TeacherId);
+            e.HasOne(r=>r.Teacher).WithMany().HasForeignKey(l=>l.TeacherId);
         });
 
         modelBuilder.Entity<User>(e =>
@@ -78,7 +81,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
             e.Property(x => x.CreatedAt)
                 .IsRequired()
-                .HasDefaultValueSql("CURRENT_TIMESTAMP");
+                .HasDefaultValueSql("NOW()");
 
             e.Property(x => x.IsPresent)
                 .IsRequired();
@@ -108,7 +111,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
 
-            e.HasIndex(x => new { x.UserId, x.LessonId }).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.LessonId, x.CreatedAt }).IsUnique();
             e.HasIndex(x => x.GroupId);
             e.HasIndex(x => x.LessonId);
             e.HasIndex(x => x.CreatedAt);
@@ -117,5 +120,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 "CK_Logbook_AbsenceReason",
                 "\"IsPresent\" = TRUE OR \"AbsenceReason\" IS NOT NULL"));
         });
+
+        modelBuilder.Entity<Schedule>(e =>
+        {
+            e.HasKey(s=> s.Id);
+            e.Property(s=> s.LessonId);
+            e.Property(s=> s.GroupId);
+            e.Property(s=> s.StartTime);
+            e.Property(s=> s.EndTime);
+
+            e.HasOne(s=> s.Group).WithMany().HasForeignKey(s=> s.GroupId);
+            e.HasOne(s=> s.Lesson).WithMany().HasForeignKey(s=> s.LessonId);
+
+
+            e.ToTable(t=> t.HasCheckConstraint
+            (
+                "ck_time",
+                "\"StartTime\" < \"EndTime\""    
+            ));
+        }); 
     }
 }

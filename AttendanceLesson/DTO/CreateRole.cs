@@ -1,8 +1,8 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace AttendanceLesson.DTO;
 
-public class CreateRole
-{
-    public string Name {get;set;}
-}
+public record CreateRole 
+(
+    [Required, StringLength((int)LengthValues.NameMax, MinimumLength = (int)LengthValues.NameMin)] string Name
+);

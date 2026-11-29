@@ -1,8 +1,10 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace AttendanceLesson.DTO;
 
-public class UpdateUser
-{
-    public string? Name { get; set; } = null;
-    public int? RoleId {get;set;} = null;
-    public int? GroupId {get;set;} = null;
-}
+public record UpdateUser
+(
+    [StringLength((int)LengthValues.NameMax, MinimumLength = (int)LengthValues.NameMin)] string? Name = null,
+    [Range((int)LengthValues.RolesMin, (int)LengthValues.RolesMax)] int? RoleId = null,
+    [Range((int)LengthValues.GroupsMin, (int)LengthValues.GroupsMax)] int? GroupId = null
+);

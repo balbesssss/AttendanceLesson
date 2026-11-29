@@ -1,8 +1,9 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace AttendanceLesson.DTO;
 
-public class CreateLesson
-{
-    public sbyte Name { get; set; }
-}
+public record CreateLesson 
+(
+    [Required] string Name, 
+    [Required] int TeacherId 
+);

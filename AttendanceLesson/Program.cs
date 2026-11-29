@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics;
 using AttendanceLesson.Extension;
+using System.Security.Cryptography;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
@@ -22,7 +23,7 @@ builder.Services.AddSwaggerGen(opt =>
 {
     opt.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
-        Name="Authoriation",
+        Name="Authorization",
         Description="JWT",
         In=ParameterLocation.Header,
         Type=SecuritySchemeType.Http,
@@ -31,7 +32,7 @@ builder.Services.AddSwaggerGen(opt =>
     });
     opt.AddSecurityRequirement(doc => new OpenApiSecurityRequirement
     {
-        [new OpenApiSecuritySchemeReference("Bearer",doc)] =[] 
+        [new OpenApiSecuritySchemeReference("Bearer",doc)] =[]
     });
 });
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opt =>
@@ -44,36 +45,44 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidateIssuerSigningKey=true,
         ValidIssuer=builder.Configuration["JWT:Issuer"],
         ValidAudience=builder.Configuration["JWT:Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["JWT:Key"]!)), 
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["JWT:Key"]!)),
         ClockSkew = TimeSpan.Zero
     };
 });
 builder.Services.AddAuthorization(opt =>
 {
-    opt.AddPolicy("admin",p => p.RequireRole("admin"));
+    opt.AddPolicy("admin", p => p.RequireRole("admin"));
     opt.AddPolicy("teacher", p=> p.RequireRole("teacher"));
     opt.AddPolicy("headman", p=> p.RequireRole("headman"));
     opt.AddPolicy("student", p=> p.RequireRole("student"));
 });
-
-builder.Services.AddRateLimiter(option=> 
+builder.Services.AddRateLimiter(option=>
+{
     option.AddPolicy("token", http=>
     {
-        var key = http.User.Identity?.Name ?? "anon";
-        return RateLimitPartition.GetTokenBucketLimiter(key, _=> new TokenBucketRateLimiterOptions
+        var key = http.User.Identity?.Name 
+            ?? http.Connection.RemoteIpAddress?.ToString() 
+            ?? "anon";
+        return RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
         {
             TokenLimit=100,
             ReplenishmentPeriod = TimeSpan.FromSeconds(10),
             TokensPerPeriod = 5,
             AutoReplenishment = true,
-            QueueLimit = 5,
-        });  
-    })
-);
+            QueueLimit = 0,
+        });
+    });
+    option.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.StatusCode = 429;
+        await context.HttpContext.Response.WriteAsJsonAsync(new { Message = "Too many requests" }, ct);
+    };
+});
 
+builder.Services.AddHostedService<SetAbsence>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<IPasswordHasher<CreateUser>, PasswordHasher<CreateUser>>();
-
+builder.Services.AddValidation();
 
 var app = builder.Build();
 app.UseExceptionHandler(opt=> opt.Run(async context =>
@@ -91,63 +100,69 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-app.MapGet("/roles", async (AppDbContext db) => Results.Ok(await db.Roles.ToArrayAsync()))
+app.MapGet("/roles", async (AppDbContext db, CancellationToken ct) => Results.Ok(await db.Roles.AsNoTracking().ToArrayAsync(ct)))
 .RequireRateLimiting("token")
-.RequireAuthorization(p=> p.RequireRole("admin","teacher","headman"))
+.RequireAuthorization("admin")
 .WithTags("Role");
 
-app.MapPost("/roles/", async (AppDbContext db, CreateRole dto) =>
+app.MapPost("/roles/", async (AppDbContext db, CreateRole dto, CancellationToken ct) =>
 {
-    await db.Roles.AddAsync(new Role {Name=dto.Name.ToLower()});
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.Roles.AddAsync(new Role(dto.Name.ToLower()), ct);
+    await db.SaveChangesAsync(ct);
+    return Results.Created("/roles","Role created");
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Role");
 
-app.MapDelete("/roles/{roleId}", async (AppDbContext db, int roleId) =>
+app.MapDelete("/roles/{roleId}", async (AppDbContext db, int roleId, CancellationToken ct) =>
 {
-    var role = await db.Roles.FirstOrDefaultAsync(r => r.Id== roleId);
+    var role = await db.Roles.FirstOrDefaultAsync(r => r.Id== roleId, ct);
     if (role == null) return Results.NotFound();
     db.Roles.Remove(role);
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Role");
 
-app.MapGet("/roles/{roleId}", async (AppDbContext db, int roleId) =>
+app.MapGet("/roles/{roleId}", async (AppDbContext db, int roleId, CancellationToken ct) =>
 {
-    var role = await db.Roles.FirstOrDefaultAsync(r=> r.Id==roleId);
+    var role = await db.Roles.AsNoTracking().FirstOrDefaultAsync(r=> r.Id==roleId, ct);
     return role != null ? Results.Ok(role) : Results.NotFound();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Role");
 
-app.MapPatch("/roles/{roleId}",async (AppDbContext db,  UpdateRole dto,int roleId ) =>
+app.MapPatch("/roles/{roleId}",async (AppDbContext db, UpdateRole dto, int roleId, CancellationToken ct) =>
 {
-    var role = await db.Roles.FirstOrDefaultAsync(r=> r.Id == roleId);
+    var role = await db.Roles.FirstOrDefaultAsync(r=> r.Id == roleId, ct);
     if (role == null) return Results.NotFound();
-    if (dto.Name != null) role.Name=dto.Name; 
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    role.SetRole(dto.Name);
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Role");
 
-app.MapGet("/users", async (AppDbContext db) =>
+app.MapGet("/users", async (AppDbContext db, CancellationToken ct) =>
 {
     var users = await db.Users
+        .AsNoTracking()
         .Include(u => u.Role)
-        .Select(u => new UserResponses
-        {
-            Id = u.Id,
-            Name = u.Name,
-            Role = u.Role!.Name,
+        .Include(u=> u.Group)
+        .GroupBy(u=> u.Group)
+        .Select(g => new {
+            Group = g.Key.Name,
+            Students = g.Select( u => new UserResponses
+            {
+                Id = u.Id,
+                Name = u.Name,
+                Role = u.Role!.Name
+            }).ToArray()
         }).ToArrayAsync();
 
     return Results.Ok(users);
@@ -156,89 +171,89 @@ app.MapGet("/users", async (AppDbContext db) =>
 .RequireAuthorization("admin")
 .WithTags("User");
 
-app.MapPost("/users/", async (IPasswordHasher<CreateUser> hasher, AppDbContext db, CreateUser dto) =>
+app.MapPost("/users/", async (IPasswordHasher<CreateUser> hasher, AppDbContext db, CreateUser dto, CancellationToken ct) =>
 {
-    dto.Password = hasher.HashPassword(dto, dto.Password);
-    await db.Users.AddAsync(new User
-    {
-        Name = dto.Name,
-        RoleId = dto.RoleId,
-        GroupId = dto.GroupId,
-        PasswordHash = dto.Password
-    });
-    await db.SaveChangesAsync();
-    return Results.Ok("User is created");
+    await db.Users.AddAsync(new User (dto.Name, dto.RoleId, hasher.HashPassword(dto, dto.Password), dto.GroupId), ct);
+    await db.SaveChangesAsync(ct);
+    return Results.Created("/users","User is created");
 })
 .RequireRateLimiting("token")
-.RequireAuthorization("admin")
+// .RequireAuthorization("admin")
 .WithTags("User");
 
-app.MapDelete("/users/{userId}", async (AppDbContext db, int userId) =>
+app.MapDelete("/users/{userId}", async (AppDbContext db, int userId, CancellationToken ct) =>
 {
-    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
     if (user == null)
         return Results.NotFound("User not found");
 
     db.Users.Remove(user);
-    await db.SaveChangesAsync();
-    return Results.Ok("User is deleted");
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("User");
 
-app.MapGet("/users/{userId}", async (AppDbContext db, int userId) =>
+app.MapGet("/users/{userId}", async (AppDbContext db, int userId, CancellationToken ct) =>
 {
-    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+    var user = await db.Users
+        .AsNoTracking()
+        .Include(u=> u.Role)
+        .Include(u=> u.Group)        
+        .FirstOrDefaultAsync(u => u.Id == userId, ct);
 
     return user != null
-        ? Results.Ok(user)
+        ? Results.Ok(new {
+            Id = user.Id , 
+            Name = user.Name,
+            Role = user.Role.Name,
+            Group = user.Group?.Name ?? "not group",
+            IsArchived = user.IsArchive 
+            })
         : Results.NotFound("User does not exist");
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("User");
 
-app.MapPatch("/users/{userId}", async (AppDbContext db, int userId, UpdateUser dto) =>
+app.MapPatch("/users/{userId}", async (AppDbContext db, int userId, UpdateUser dto, CancellationToken ct) =>
 {
-    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
     if (user == null)
         return Results.NotFound("User does not exist");
 
-    if (dto.Name != null) user.Name = dto.Name;
-    if (dto.GroupId != null) user.GroupId = dto.GroupId;
-    if (dto.RoleId != null) user.RoleId = (int)dto.RoleId;
+    user.SetFields(dto);
+    await db.SaveChangesAsync(ct);
 
-    await db.SaveChangesAsync();
-
-    return Results.Ok("User is edited");
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("User");
 
-app.MapGet("/groups", async (AppDbContext db) => Results.Ok(await db.Groups.ToArrayAsync()))
+app.MapGet("/groups", async (AppDbContext db, CancellationToken ct) => Results.Ok(await db.Groups.AsNoTracking().ToArrayAsync(ct)))
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Group");
 
-app.MapPost("/groups/", async (AppDbContext db, CreateGroup dto) =>
+app.MapPost("/groups/", async (AppDbContext db, CreateGroup dto, CancellationToken ct) =>
 {
-    await db.Groups.AddAsync(new Group {Name=dto.Name.ToLower()});
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.Groups.AddAsync(new Group (dto.Name.ToLower()) ,ct);
+    await db.SaveChangesAsync(ct);
+    return Results.Created("/group", "group is created");
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Group");
 
-app.MapDelete("/groups/{groupId}", async (AppDbContext db, int groupId) =>
+app.MapDelete("/groups/{groupId}", async (AppDbContext db, int groupId, CancellationToken ct) =>
 {
-    var group = await db.Groups.FirstOrDefaultAsync(g => g.Id== groupId);
+    var group = await db.Groups.FirstOrDefaultAsync(g => g.Id== groupId, ct);
     if (group == null) return Results.NotFound();
     db.Groups.Remove(group);
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
@@ -246,42 +261,41 @@ app.MapDelete("/groups/{groupId}", async (AppDbContext db, int groupId) =>
 .WithDescription("Request to DELETE group by groupId");
 
 
-app.MapGet("/groups/{groupId}", async (AppDbContext db, int groupId) =>
+app.MapGet("/groups/{groupId}", async (AppDbContext db, int groupId, CancellationToken ct) =>
 {
-    var group = await db.Groups.FirstOrDefaultAsync(g=> g.Id==groupId);
+    var group = await db.Groups.AsNoTracking().FirstOrDefaultAsync(g=> g.Id==groupId, ct);
     return group != null ? Results.Ok(group) : Results.NotFound();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
-.WithTags("Role")
+.WithTags("Group")
 .WithDescription("Request to GET group by groupId");
 
 
-app.MapPatch("/groups/{groupId}",async (AppDbContext db, UpdateGroup dto,int groupId) =>
+app.MapPatch("/groups/{groupId}",async (AppDbContext db, UpdateGroup dto, int groupId, CancellationToken ct) =>
 {
-    var group = await db.Groups.FirstOrDefaultAsync(g=> g.Id == groupId);
+    var group = await db.Groups.FirstOrDefaultAsync(g=> g.Id == groupId, ct);
     if (group == null) return Results.NotFound();
-    if (dto.Name != null) group.Name=dto.Name; 
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    group.SetFields(dto);
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Group")
 .WithDescription("Request to PATCH group by groupId");
 
-app.MapGet("/lessons", async (AppDbContext db) => Results.Ok(await db.Lessons.ToArrayAsync()))
+app.MapGet("/lessons", async (AppDbContext db, CancellationToken ct) => Results.Ok(await db.Lessons.AsNoTracking().ToArrayAsync(ct)))
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
 .WithTags("Lesson")
 .WithDescription("Request to GET all lessons ");
 
-
-app.MapPost("/lessons/", async (AppDbContext db, CreateGroup dto) =>
+app.MapPost("/lessons/", async (AppDbContext db, CreateLesson dto, CancellationToken ct) =>
 {
-    await db.Lessons.AddAsync(new Lesson {Name=dto.Name.ToLower()});
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.Lessons.AddAsync(new Lesson (dto.Name.ToLower(), dto.TeacherId), ct);
+    await db.SaveChangesAsync(ct);
+    return Results.Created("/lesson", "lesson is created");
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
@@ -289,13 +303,13 @@ app.MapPost("/lessons/", async (AppDbContext db, CreateGroup dto) =>
 .WithDescription("Request to POST (add) lesson");
 
 
-app.MapDelete("/lessons/{lessonId}", async (AppDbContext db, int lessonId) =>
+app.MapDelete("/lessons/{lessonId}", async (AppDbContext db, int lessonId, CancellationToken ct) =>
 {
-    var lesson = await db.Lessons.FirstOrDefaultAsync(l => l.Id==lessonId );
+    var lesson = await db.Lessons.FirstOrDefaultAsync(l => l.Id==lessonId, ct);
     if (lesson == null) return Results.NotFound();
     db.Lessons.Remove(lesson);
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
@@ -303,9 +317,9 @@ app.MapDelete("/lessons/{lessonId}", async (AppDbContext db, int lessonId) =>
 .WithDescription("Request to DELETE lesson by lessonId");
 
 
-app.MapGet("/lessons/{lessonId}", async (AppDbContext db, int lessonId) =>
+app.MapGet("/lessons/{lessonId}", async (AppDbContext db, int lessonId, CancellationToken ct) =>
 {
-    var lesson = await db.Lessons.FirstOrDefaultAsync(l=> l.Id==lessonId);
+    var lesson = await db.Lessons.AsNoTracking().FirstOrDefaultAsync(l=> l.Id==lessonId, ct);
     return lesson != null ? Results.Ok(lesson) : Results.NotFound();
 })
 .RequireRateLimiting("token")
@@ -314,13 +328,13 @@ app.MapGet("/lessons/{lessonId}", async (AppDbContext db, int lessonId) =>
 .WithDescription("Request to get lesson by lessonId");
 
 
-app.MapPatch("/lessons/{lessonId}",async (AppDbContext db, UpdateGroup dto, int lessonId) =>
+app.MapPatch("/lessons/{lessonId}",async (AppDbContext db, UpdateLesson dto, int lessonId, CancellationToken ct) =>
 {
-    var lesson = await db.Lessons.FirstOrDefaultAsync(l=> l.Id == lessonId);
+    var lesson = await db.Lessons.FirstOrDefaultAsync(l=> l.Id == lessonId, ct);
     if (lesson == null) return Results.NotFound();
-    if (dto.Name != null) lesson.Name=dto.Name; 
-    await db.SaveChangesAsync();
-    return Results.Ok();
+    lesson.SetFields(dto);
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
@@ -328,27 +342,29 @@ app.MapPatch("/lessons/{lessonId}",async (AppDbContext db, UpdateGroup dto, int 
 .WithDescription("Request to PATCH (edit) lesson by lessonId");
 
 
-app.MapGet("/logbooks" , async(AppDbContext db) =>
+app.MapGet("/logbooks" , async(AppDbContext db, CancellationToken ct) =>
 {
     var logs = await db.Logbooks
+        .AsNoTracking()
         .Include(l=> l.Group)
         .Include(l=> l.Lesson)
         .Include(l=> l.User)
-        .ToArrayAsync();
-    var result = logs.GroupBy(l=> l.Group).Select( r=>  new LogBookToGroup
-    {
-        Name = r.Key.Name,
-        Info = r.Select(a=> new Info
-        {
-            UseId = a.UserId,
-            LessonId = a.LessonId,
-            AbsenceDuration = a.AbsenceDuration,
-            AbsenceReason = a.AbsenceReason,
-            AbsenceTime = a.CreatedAt 
-        }).ToArray()
-    }
-    ).ToArray();
-    return Results.Ok(result);
+        .Include(l=> l.UserPlace)
+        .GroupBy(l=> l.Group).Select( r=>  new LogBookToGroup
+        (
+            r.Key.Name,
+            r.Select(a=> new Info
+            (
+                a.User.Name,
+                a.UserPlace.Name,
+                a.LessonId,
+                a.AbsenceDuration,
+                a.AbsenceReason,
+                a.CreatedAt
+            )).ToArray()
+        )
+        ).ToArrayAsync();
+    return Results.Ok(logs);
 })
 .RequireRateLimiting("token")
 .RequireAuthorization("admin")
@@ -356,130 +372,159 @@ app.MapGet("/logbooks" , async(AppDbContext db) =>
 .WithDescription("Request to GET all logs grouping by group ");
 
 
-app.MapPost("/logbooks/", async (AppDbContext db , CreateLogBook dto) =>
+app.MapPost("/logbooks/", async (AppDbContext db ,ClaimsPrincipal claims, CreateLogBook dto, CancellationToken ct ) =>
 {
+    var currentUser = int.Parse(claims.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
     await db.Logbooks.AddAsync(new Logbook
-    {
-        CreatedAt = DateTime.Now,
-        UserId = dto.UserId,
-        GroupId = dto.GroupId,
-        LessonId = dto.LessonId,
-        IsPresent = dto.IsPresent,
-        AbsenceDuration = dto.AbsenceDuration,
-        AbsenceReason = dto.AbsenceReason
-    });
-    await db.SaveChangesAsync();
+    (
+        currentUser, DateTime.Now, dto.UserId, dto.GroupId, dto.LessonId,
+        dto.AbsenceDuration, dto.IsPresent, dto.AbsenceReason
+    ), ct);
+
+    await db.SaveChangesAsync(ct);
     return Results.Created("/logbook","Record is creared");
 })
 .RequireRateLimiting("token")
-.RequireAuthorization(p=> p.RequireRole("admin","teaher","headman"))
+.RequireAuthorization(p=> p.RequireRole("admin","teacher","headman"))
 .WithTags("Logbook")
 .WithDescription("Request to POST (add) log");
 
 
-app.MapPatch("/logbooks/{logbookId}", async (AppDbContext db, UpdateLogBook dto, int logbookId) =>
+app.MapPatch("/logbooks/{logbookId}", async (
+    AppDbContext db, 
+    ClaimsPrincipal cl, 
+    UpdateLogBook dto, 
+    int logbookId, 
+    CancellationToken ct) =>
 {
-    var logbook = await db.Logbooks.FirstOrDefaultAsync(l=> l.Id == logbookId);
+    var currentUser = int.Parse(cl.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    var logbook = await db.Logbooks.FirstOrDefaultAsync(l=> l.Id == logbookId, ct);
     if (logbook == null) return Results.NotFound();
-
-    if (dto.UserId != null) logbook.UserId = (int)dto.UserId;
-    if (dto.GroupId != null) logbook.GroupId = (int)dto.GroupId;
-    if (dto.LessonId != null) logbook.LessonId = (int)dto.LessonId;
-    if (dto.CreatedAt != null) logbook.CreatedAt = (DateTime)dto.CreatedAt;
-    if (dto.IsPresent != null) logbook.IsPresent = (bool)dto.IsPresent;
-    if (dto.UserPlaceId != null) logbook.UserPlaceId = (int)dto.UserPlaceId;
-    if (dto.AbsenceReason != null) logbook.AbsenceReason = dto.AbsenceReason;
-    if (dto.AbsenceDuration != null) logbook.AbsenceDuration = (TimeSpan)dto.AbsenceDuration;
-
-    await db.SaveChangesAsync();
+    
+    logbook.SetFields(dto, currentUser);
+    await db.SaveChangesAsync(ct);
     return Results.NoContent();
 })
 .RequireRateLimiting("token")
-.RequireAuthorization(p=> p.RequireRole("admin","teaher","headman"))
+.RequireAuthorization(p=> p.RequireRole("admin","teacher","headman"))
 .WithTags("Logbook")
-.WithDescription("Request to PATCH (edit) log by groupId");
+.WithDescription("Request to PATCH (edit) log by logId");
 
-app.MapDelete("/logbooks/{logbookId}", async (AppDbContext db, int logbookId) =>
+app.MapDelete("/logbooks/{logbookId}", async (AppDbContext db, int logbookId, CancellationToken ct) =>
 {
-   var logbook = await db.Logbooks.FirstOrDefaultAsync(l=> l.Id == logbookId);
+   var logbook = await db.Logbooks.FirstOrDefaultAsync(l=> l.Id == logbookId, ct);
    if (logbook == null) return Results.NotFound();
 
     db.Logbooks.Remove(logbook);
-    await db.SaveChangesAsync();
+    await db.SaveChangesAsync(ct);
 
-    return Results.NoContent(); 
+    return Results.NoContent();
 })
 .RequireRateLimiting("token")
-.RequireAuthorization(p=> p.RequireRole("admin","teaher","headman"))
+.RequireAuthorization(p=> p.RequireRole("admin","teaсher","headman"))
 .WithTags("Logbook")
 .WithDescription("Request to DELETE log by logbooId");
 
 
-app.MapGet("/logbooks/{groupId}", async (AppDbContext db, int groupId) =>
+app.MapGet("/logbooks/{groupId}", async (AppDbContext db, int groupId, CancellationToken ct) =>
 {
     var logbook = await db.Logbooks
-                        .Where(l=> l.GroupId == groupId)
-                        .Include(l=> l.Group) 
-                        .Include(l=> l.Lesson)
-                        .Include(l=> l.User) 
-                        .Include(l=> l.UserPlace)
-                        .OrderBy(r=> r.CreatedAt)
-                        .ToArrayAsync();
+        .AsNoTracking()
+        .Where(l=> l.GroupId == groupId)
+        .Include(l=> l.Group)
+        .Include(l=> l.Lesson)
+        .Include(l=> l.User)
+        .Include(l=> l.UserPlace)
+        .OrderBy(r=> r.CreatedAt)
+        .Select(a=> new Info
+            (
+                a.User.Name,
+                a.UserPlace.Name,
+                a.LessonId,
+                a.AbsenceDuration,
+                a.AbsenceReason,
+                a.CreatedAt
+            ))
+        .ToArrayAsync(ct);
     return Results.Ok(logbook);
 })
 .RequireRateLimiting("token")
-.RequireAuthorization(p=> p.RequireRole("admin","teaher","headman"))
+.RequireAuthorization(p=> p.RequireRole("admin","teacher","headman"))
 .WithTags("Logbook")
 .WithDescription("Request to GET log by groupId");
 
-app.MapPost("/login", async (AppDbContext db, IPasswordHasher<User> hasher, HttpContext http, IConfiguration cfg, Login dto) =>
+app.MapPost("/login", async (
+    AppDbContext db, 
+    IPasswordHasher<User> hasher, 
+    HttpContext http, 
+    IConfiguration cfg, 
+    Login dto, 
+    CancellationToken ct) =>
 {
     var user = await db.Users
         .Include(u=>u.Role)
-        .FirstAsync(u=> u.Name == dto.Name);
-    
-    if (hasher.VerifyHashedPassword(user, user.PasswordHash, dto.Password) != PasswordVerificationResult.Success) 
+        .FirstOrDefaultAsync(u=> u.Name == dto.Name, ct);
+
+    if (user == null) return Results.Unauthorized();
+
+    if (hasher.VerifyHashedPassword(user, user.PasswordHash, dto.Password) != PasswordVerificationResult.Success)
         return Results.Unauthorized();
 
-    user.RefreshToken = RefreshToken.GenerateRefreshToken();
-    user.RefreshTokenExpires = DateTime.UtcNow.AddDays(7);
+    var refresh = RefreshToken.GenerateRefreshToken();
+    var refreshHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(refresh)));
 
-    await db.SaveChangesAsync();
+    user.UpdateRefreshInfo(refreshHash, DateTime.UtcNow.AddDays(7));
 
-    http.AppendCookiesInfo("refreshToken", user.RefreshToken , (DateTime)user.RefreshTokenExpires); 
+    await db.SaveChangesAsync(ct);
 
-    return Results.Ok(JWT.GenToken(user, cfg));
+    http.AppendCookiesInfo("refreshToken", refresh , (DateTime)user.RefreshTokenExpires);
+
+    return Results.Ok(new { accessToken = JWT.GenToken(user, cfg)});
 })
 .RequireRateLimiting("token");
 
-app.MapPost("/refresh", async (AppDbContext db, HttpContext http, IConfiguration cfg) =>
+app.MapPost("/refresh", async (AppDbContext db, HttpContext http, IConfiguration cfg, CancellationToken ct) =>
 {
     var refreshToken = http.Request.Cookies["refreshToken"];
-    if (refreshToken == null) return Results.NotFound();
-
+    if (refreshToken == null) return Results.Unauthorized();
+    
+    var refreshHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
+    
     var user = await db.Users
         .Include(u=>u.Role)
-        .FirstOrDefaultAsync(u=> u.RefreshToken == refreshToken);
+        .FirstOrDefaultAsync(u=> u.RefreshToken == refreshHash, ct);
     if (user==null) return Results.Unauthorized();
 
-    user.RefreshToken = RefreshToken.GenerateRefreshToken();
-    user.RefreshTokenExpires = DateTime.UtcNow.AddDays(7);
+    if (user.RefreshTokenExpires is null || user.RefreshTokenExpires < DateTime.UtcNow) 
+    {
+        user.RevokeRefresh();
+        await db.SaveChangesAsync(ct);
+        return Results.Unauthorized();
+    }
 
-    await db.SaveChangesAsync();
+    var newRefresh = RefreshToken.GenerateRefreshToken();
+    var newRefreshHash =  Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(newRefresh)));
 
-    http.AppendCookiesInfo("refreshToken", user.RefreshToken , (DateTime)user.RefreshTokenExpires); 
-    return Results.Ok(JWT.GenToken(user,cfg));
+    user.UpdateRefreshInfo(newRefreshHash, DateTime.UtcNow.AddDays(7));
+
+    await db.SaveChangesAsync(ct);
+
+    http.AppendCookiesInfo("refreshToken", newRefresh , (DateTime)user.RefreshTokenExpires);
+    return Results.Ok(new { accessToken = JWT.GenToken(user, cfg)});
 })
 .RequireRateLimiting("token");
 
-app.MapGet("/users/me", async (AppDbContext db, ClaimsPrincipal claims, HttpContext http) =>
+app.MapGet("/users/me", async (AppDbContext db, ClaimsPrincipal claims, HttpContext http, CancellationToken ct) =>
 {
     var success = int.TryParse(claims.FindFirstValue(ClaimTypes.NameIdentifier), out int userId);
     if (!success) return Results.Unauthorized();
     var user = await db.Users
+        .AsNoTracking()
         .Include(u=> u.Group)
         .Include(u=> u.Role)
-        .FirstOrDefaultAsync(u=> u.Id == userId);
+        .FirstOrDefaultAsync(u=> u.Id == userId, ct);
     if (user == null) return Results.Unauthorized();
     var userInfo = new
     {
@@ -497,5 +542,66 @@ app.MapGet("/users/me", async (AppDbContext db, ClaimsPrincipal claims, HttpCont
 })
 .RequireRateLimiting("token")
 .RequireAuthorization();
+
+app.MapPost("/users/{id}/archive", async (AppDbContext db, int id, CancellationToken ct) =>
+{
+    var user = await db.Users.FirstOrDefaultAsync(u=> u.Id == id, ct);
+    if (user == null) return Results.NotFound();
+    if (user.IsArchive == true) return Results.BadRequest();
+    user.Archived();
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent(); 
+})
+.RequireAuthorization(p=> p.RequireRole("admin"))
+.RequireRateLimiting("token");
+
+app.MapPost("/users/set-password", async (
+    AppDbContext db, 
+    ClaimsPrincipal claims, 
+    IPasswordHasher <User> hasher,
+    string newPassword,
+    CancellationToken ct) =>
+{
+    var currentUser = int.Parse(claims.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var user = await db.Users.FirstOrDefaultAsync(u=> u.Id == currentUser, ct);
+    if (user == null) return Results.NotFound();
+    if (user.IsArchive == true) return Results.Conflict();
+    user.ChangePassword(user.PasswordHash, hasher.HashPassword(user,newPassword));
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent(); 
+})
+.RequireAuthorization()
+.RequireRateLimiting("token");
+
+app.MapGet("/schedules", async (AppDbContext db, CancellationToken ct) => 
+{
+    var schedules = await db.Schedules
+        .AsNoTracking()
+        .Include(s=> s.Group)
+        .Include(s=> s.Lesson)
+        .Select(p=> new
+        {
+            Id = p.Id,
+            Date = p.Date,
+            Lesson = p.Lesson.Name,
+            Group = p.Group.Name,
+            StartAt = p.StartTime,
+            EndAt = p.EndTime
+        })
+        .ToArrayAsync(ct);
+    return Results.Ok(schedules);
+})
+.RequireAuthorization(p=> p.RequireRole("admin"))
+.RequireRateLimiting("token");
+
+app.MapPost("/schedules/", async (AppDbContext db, CreateSchedule dto, CancellationToken ct) =>
+{
+    var schedule = new Schedule(dto.GroupId, dto.LessonId, dto.Date, dto.StartTime, dto.EndTime);
+    await db.Schedules.AddAsync(schedule, ct);
+    await db.SaveChangesAsync(ct);
+    return Results.Created("/schedules","");
+})
+.RequireAuthorization("admin")
+.RequireRateLimiting("token");
 
 app.Run();

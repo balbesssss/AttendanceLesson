@@ -1,8 +1,8 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace AttendanceLesson.DTO;
 
-public class UpdateLesson
-{
-    public string? Name { get; set; } = null;
-}
+public record UpdateLesson
+(
+    [Required, StringLength(20 , MinimumLength = 3)] string Name
+);
