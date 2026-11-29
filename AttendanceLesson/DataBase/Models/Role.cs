@@ -3,8 +3,8 @@ namespace AttendanceLesson.DataBase.Models;
 public class Role
 {
     public int Id { get; private set; }
-    private string _name;
-    public string Name 
+    private string _name = string.Empty;
+    public string Name
     {
         get => _name;
         private set
@@ -13,13 +13,13 @@ public class Role
             _name = value;
         }
     }
-    private Role () {}
-    public Role (string name)
+    private Role() { }
+    public Role(string name)
     {
         Name = name;
     }
     public void SetRole(string name)
     {
-        Name = name;   
+        Name = name;
     }
 }

@@ -8,5 +8,5 @@ public record CreateSchedule
     [Range((int)LengthValues.LessonMin, (int)LengthValues.LessonMax)] int LessonId,
     DateOnly Date,
     TimeOnly StartTime,
-    TimeOnly EndTime 
+    TimeOnly EndTime
 );

@@ -10,14 +10,14 @@ public class JWT
 {
     public static string GenToken(User us, IConfiguration cfg)
     {
-        var claims  = new []
+        var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, us.Id.ToString()),
             new Claim(ClaimTypes.Name, us.Name),
             new Claim(ClaimTypes.Role, us.Role!.Name)
         };
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(cfg["JWT:Key"]!));
-        var creds = new SigningCredentials(key,SecurityAlgorithms.HmacSha256);
+        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var tokem = new JwtSecurityToken(
             issuer: cfg["JWT:Issuer"],
             audience: cfg["JWT:Audience"],

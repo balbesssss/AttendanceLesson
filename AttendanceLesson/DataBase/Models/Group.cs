@@ -6,8 +6,8 @@ namespace AttendanceLesson.DataBase.Models;
 public class Group
 {
     public int Id { get; private set; }
-    private string _name;
-    public string Name 
+    private string _name = string.Empty;
+    public string Name
     {
         get => _name;
         private set
@@ -16,22 +16,22 @@ public class Group
             _name = value;
         }
     }
-    private Group () {}
-    public Group (string name)
+    private Group() { }
+    public Group(string name)
     {
         Name = name;
     }
-    public void SetFields (UpdateGroup dto)
+    public void SetFields(UpdateGroup dto)
     {
         var updateGroup = typeof(Group).GetProperties();
-            foreach (var p in updateGroup)
-            {
-                var dtoProp = typeof(UpdateGroup).GetProperty(p.Name);
-                if (dtoProp == null) continue;
-                var dtoValue = dtoProp.GetValue(dto);
-                if (dtoValue == null) continue;
-                p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null,null,null);
+        foreach (var p in updateGroup)
+        {
+            var dtoProp = typeof(UpdateGroup).GetProperty(p.Name);
+            if (dtoProp == null) continue;
+            var dtoValue = dtoProp.GetValue(dto);
+            if (dtoValue == null) continue;
+            p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null, null, null);
 
-            }
+        }
     }
 }

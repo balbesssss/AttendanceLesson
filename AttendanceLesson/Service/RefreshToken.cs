@@ -4,7 +4,7 @@ namespace AttendanceLesson.Service;
 
 public class RefreshToken
 {
-    public static string GenerateRefreshToken() 
+    public static string GenerateRefreshToken()
     {
         var randomNumber = new byte[32];
         using var rnd = RandomNumberGenerator.Create();

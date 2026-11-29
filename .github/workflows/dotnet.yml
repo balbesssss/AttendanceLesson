@@ -7,7 +7,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build-and-test:
+  build-lint-test:
     runs-on: ubuntu-latest
 
     steps:
@@ -24,5 +24,11 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore AttendanceLesson/AttendanceLesson.csproj
 
-    - name: Build project
-      run: dotnet build AttendanceLesson/AttendanceLesson.csproj --no-restore --configuration Release
+    - name: Check formatting
+      run: dotnet format AttendanceLesson/AttendanceLesson.csproj --verify-no-changes --no-restore
+
+    - name: Build with analyzers
+      run: dotnet build AttendanceLesson/AttendanceLesson.csproj --no-restore --configuration Release -warnaserror
+
+    - name: Test
+      run: dotnet test AttendanceLesson.Tests/AttendanceLesson.Tests.csproj --no-build --configuration Release --collect:"XPlat Code Coverage"

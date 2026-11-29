@@ -6,8 +6,8 @@ namespace AttendanceLesson.DataBase.Models;
 public class Lesson
 {
     public int Id { get; private set; }
-    private string _name;
-    public string Name 
+    private string _name = string.Empty;
+    public string Name
     {
         get => _name;
         private set
@@ -17,34 +17,34 @@ public class Lesson
         }
     }
     private int _teacherId;
-    public int TeacherId 
+    public int TeacherId
     {
         get => _teacherId;
         private set
         {
-            if (value < 0 ) throw new ArgumentException ("teacherId must be greter than 0");
+            if (value < 0) throw new ArgumentException("teacherId must be greter than 0");
             _teacherId = value;
         }
     }
-    public User Teacher {get;set;}
+    public User Teacher { get; set; } = null!;
 
-    private Lesson () {}
-    public Lesson (string name, int teacherId)
+    private Lesson() { }
+    public Lesson(string name, int teacherId)
     {
         Name = name;
         TeacherId = teacherId;
     }
-    public void SetFields (UpdateLesson dto)
+    public void SetFields(UpdateLesson dto)
     {
         var updateLesson = typeof(Lesson).GetProperties();
-            foreach (var p in updateLesson)
-            {
-                var dtoProp = typeof(UpdateLesson).GetProperty(p.Name);
-                if (dtoProp == null) continue;
-                var dtoValue = dtoProp.GetValue(dto);
-                if (dtoValue == null) continue;
-                p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null,null,null);
+        foreach (var p in updateLesson)
+        {
+            var dtoProp = typeof(UpdateLesson).GetProperty(p.Name);
+            if (dtoProp == null) continue;
+            var dtoValue = dtoProp.GetValue(dto);
+            if (dtoValue == null) continue;
+            p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null, null, null);
 
-            }
+        }
     }
 }

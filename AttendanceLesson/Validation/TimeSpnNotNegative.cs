@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 
 namespace AttendanceLesson.Validation;
+
 public class TimeSpanNonNegativeAttribute : ValidationAttribute
 {
     protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)

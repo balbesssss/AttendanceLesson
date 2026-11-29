@@ -5,58 +5,58 @@ namespace AttendanceLesson.DataBase.Models;
 
 public class User
 {
-    public int Id { get; private set;}
-    private string _name;
-    private string _passwordHash;
+    public int Id { get; private set; }
+    private string _name = string.Empty;
+    private string _passwordHash = string.Empty;
     private int _roleId;
     private int? _groupId;
-    public string Name 
+    public string Name
     {
         get => _name;
-        private set 
+        private set
         {
-            if (string.IsNullOrWhiteSpace(value)) 
+            if (string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException("name must not be empty");
             _name = value;
         }
     }
-    public int RoleId 
+    public int RoleId
     {
-        get => _roleId; 
+        get => _roleId;
         private set
         {
-            if (value < 0) 
+            if (value < 0)
                 throw new ArgumentException("roleId must be greater than 0");
             _roleId = value;
         }
     }
-    public Role? Role { get; private set; }
-    public string PasswordHash 
+    public Role? Role { get; private set; } = null!;
+    public string PasswordHash
     {
-        get => _passwordHash; 
+        get => _passwordHash;
         private set
         {
-            if (string.IsNullOrWhiteSpace(value)) 
+            if (string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException("passwordHash must not be empty");
             _passwordHash = value;
         }
     }
-    public int? GroupId 
+    public int? GroupId
     {
         get => _groupId;
         private set
         {
-            if (value < 0) 
+            if (value < 0)
                 throw new ArgumentException("groupId must be greater than 0");
             _groupId = value;
         }
     }
-    public Group? Group {get; private set;}
+    public Group? Group { get; private set; } = null!;
     public string? RefreshToken { get; private set; }
-    public DateTime? RefreshTokenExpires {get; private set;}
-    public bool IsArchive{ get; private set; }
-    public DateTime ArchivedAt { get;private set; }
-    private User() {}
+    public DateTime? RefreshTokenExpires { get; private set; }
+    public bool IsArchive { get; private set; }
+    public DateTime ArchivedAt { get; private set; }
+    private User() { }
 
     public User(string name, int roleId, string passwordHash, int? groupId = null)
     {
@@ -75,13 +75,13 @@ public class User
         ArchivedAt = DateTime.UtcNow;
     }
 
-    public void ChangePassword (string oldPasswordHash, string newPasswordHash)
+    public void ChangePassword(string oldPasswordHash, string newPasswordHash)
     {
         if (PasswordHash != oldPasswordHash) throw new InvalidOperationException("old password incorrent");
         PasswordHash = newPasswordHash;
     }
 
-    public void UpdateRefreshInfo(string refreshToken ,DateTime expires)
+    public void UpdateRefreshInfo(string refreshToken, DateTime expires)
     {
         RefreshToken = refreshToken;
         RefreshTokenExpires = expires;
@@ -93,17 +93,17 @@ public class User
         RefreshTokenExpires = null;
     }
 
-    public void SetFields (UpdateUser dto)
+    public void SetFields(UpdateUser dto)
     {
         var updateGroup = typeof(User).GetProperties();
-            foreach (var p in updateGroup)
-            {
-                var dtoProp = typeof(UpdateUser).GetProperty(p.Name);
-                if (dtoProp == null) continue;
-                var dtoValue = dtoProp.GetValue(dto);
-                if (dtoValue == null) continue;
-                p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null,null,null);
+        foreach (var p in updateGroup)
+        {
+            var dtoProp = typeof(UpdateUser).GetProperty(p.Name);
+            if (dtoProp == null) continue;
+            var dtoValue = dtoProp.GetValue(dto);
+            if (dtoValue == null) continue;
+            p.SetValue(this, dtoValue, BindingFlags.SetProperty | BindingFlags.NonPublic | BindingFlags.Instance, null, null, null);
 
-            }
+        }
     }
 }

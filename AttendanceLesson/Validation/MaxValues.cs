@@ -1,9 +1,9 @@
 namespace AttendanceLesson;
 
-public enum LengthValues 
+public enum LengthValues
 {
     RolesMax = 15,
-    RolesMin = 0, 
+    RolesMin = 0,
     GroupsMax = 40,
     GroupsMin = 0,
     LessonMax = 50,
