@@ -41,6 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .IsRequired()
                 .HasMaxLength(200);
             e.Property(l => l.TeacherId);
+            e.HasIndex(x => x.Name).IsUnique();
             e.HasOne(r => r.Teacher).WithMany().HasForeignKey(l => l.TeacherId);
         });
 
@@ -71,8 +72,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.SetNull)
                 .IsRequired(false);
 
-            e.HasIndex(x => x.RoleId);
-            e.HasIndex(x => x.GroupId);
+            e.HasIndex(x => new {x.Name, x.GroupId}).IsUnique();
         });
 
         modelBuilder.Entity<Logbook>(e =>
@@ -112,9 +112,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .IsRequired();
 
             e.HasIndex(x => new { x.UserId, x.LessonId, x.CreatedAt }).IsUnique();
-            e.HasIndex(x => x.GroupId);
-            e.HasIndex(x => x.LessonId);
-            e.HasIndex(x => x.CreatedAt);
 
             e.ToTable(t => t.HasCheckConstraint(
                 "CK_Logbook_AbsenceReason",
@@ -132,7 +129,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(s => s.Group).WithMany().HasForeignKey(s => s.GroupId);
             e.HasOne(s => s.Lesson).WithMany().HasForeignKey(s => s.LessonId);
 
-
+            e.HasIndex(s=> new {s.GroupId, s.LessonId, s.Date, s.StartTime}).IsUnique();
             e.ToTable(t => t.HasCheckConstraint
             (
                 "ck_time",

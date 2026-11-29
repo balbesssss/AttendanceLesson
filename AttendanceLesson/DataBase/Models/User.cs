@@ -55,7 +55,7 @@ public class User
     public string? RefreshToken { get; private set; }
     public DateTime? RefreshTokenExpires { get; private set; }
     public bool IsArchive { get; private set; }
-    public DateTime ArchivedAt { get; private set; }
+    public DateTime? ArchivedAt { get; private set; } = null!;
     private User() { }
 
     public User(string name, int roleId, string passwordHash, int? groupId = null)
@@ -72,7 +72,7 @@ public class User
     {
         if (IsArchive) throw new InvalidOperationException("entity already archived");
         IsArchive = true;
-        ArchivedAt = DateTime.UtcNow;
+        ArchivedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Local);
     }
 
     public void ChangePassword(string oldPasswordHash, string newPasswordHash)
@@ -91,6 +91,13 @@ public class User
     {
         RefreshToken = null;
         RefreshTokenExpires = null;
+    }
+
+    public void UnArchived()
+    {
+        if (!IsArchive) throw new InvalidOperationException("entity already unarchived");
+        IsArchive = false;
+        ArchivedAt = null;
     }
 
     public void SetFields(UpdateUser dto)

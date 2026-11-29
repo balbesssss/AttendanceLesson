@@ -16,6 +16,8 @@ using Microsoft.AspNetCore.Diagnostics;
 using AttendanceLesson.Extension;
 using System.Security.Cryptography;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(builder.Configuration.GetConnectionString("psql")));
@@ -98,6 +100,23 @@ app.MapOpenApi();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true)
+    {
+        var archiveClaimValue = context.User.FindFirst("archive")?.Value;
+
+        if (bool.TryParse(archiveClaimValue, out var isArchived) && isArchived)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("you are archive");
+            return;
+        }
+    }
+
+    await next(context);
+});
+
 app.UseRateLimiter();
 
 app.MapGet("/roles", async (AppDbContext db, CancellationToken ct) => Results.Ok(await db.Roles.AsNoTracking().ToArrayAsync(ct)))
@@ -558,6 +577,19 @@ app.MapPost("/users/{id}/archive", async (AppDbContext db, int id, CancellationT
 })
 .RequireAuthorization(p => p.RequireRole("admin"))
 .RequireRateLimiting("token");
+
+app.MapPost("/users/{id}/unarchive", async (AppDbContext db, int id, CancellationToken ct) =>
+{
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+    if (user == null) return Results.NotFound();
+    if (user.IsArchive == false) return Results.BadRequest();
+    user.UnArchived();
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
+})
+.RequireAuthorization(p => p.RequireRole("admin"))
+.RequireRateLimiting("token");
+
 
 app.MapPost("/users/set-password", async (
     AppDbContext db,
