@@ -46,5 +46,5 @@ sudo docker run --name lesson -e POSTGRES_DB=lesson -e POSTGRES_USER=admin -e PO
 dotnet restore AttendanceLesson/AttendanceLesson.csproj
 Применить миграции
 dotnet ef database update --project AttendanceLesson/AttendanceLesson.csproj
-dotnet run --project AttendanceLesson/AttendanceLesson.csproj
 Запустить 
+dotnet run 
