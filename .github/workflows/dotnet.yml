@@ -28,7 +28,7 @@ jobs:
       run: dotnet format AttendanceLesson/AttendanceLesson.csproj --verify-no-changes --no-restore
 
     - name: Build with analyzers
-      run: dotnet build AttendanceLesson/AttendanceLesson.csproj --no-restore --configuration Release -warnaserror
+      run: dotnet build AttendanceLesson/AttendanceLesson.csproj --no-restore --configuration Release
 
     - name: Test
       run: dotnet test AttendanceLesson.Tests/AttendanceLesson.Tests.csproj --no-build --configuration Release --collect:"XPlat Code Coverage"

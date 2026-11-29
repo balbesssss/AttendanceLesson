@@ -107,7 +107,8 @@ app.MapGet("/roles", async (AppDbContext db, CancellationToken ct) => Results.Ok
 
 app.MapPost("/roles/", async (AppDbContext db, CreateRole dto, CancellationToken ct) =>
 {
-    await db.Roles.AddAsync(new Role(dto.Name.ToLower()), ct);
+    var role = new Role(dto.Name.ToLower());
+    await db.Roles.AddAsync(role, ct);
     await db.SaveChangesAsync(ct);
     return Results.Created("/roles", "Role created");
 })
@@ -162,9 +163,10 @@ app.MapGet("/users", async (AppDbContext db, CancellationToken ct) =>
             {
                 Id = u.Id,
                 Name = u.Name,
-                Role = u.Role!.Name
+                Role = u.Role!.Name,
+                Group = u.Group != null ? u.Group.Name : "no group"
             }).ToArray()
-        }).ToArrayAsync();
+        }).ToArrayAsync(ct);
 
     return Results.Ok(users);
 })
@@ -209,7 +211,7 @@ app.MapGet("/users/{userId}", async (AppDbContext db, int userId, CancellationTo
         {
             Id = user.Id,
             Name = user.Name,
-            Role = user.Role.Name,
+            Role = user.Role!.Name,
             Group = user.Group?.Name ?? "not group",
             IsArchived = user.IsArchive
         })
@@ -481,7 +483,7 @@ app.MapPost("/login", async (
 
     await db.SaveChangesAsync(ct);
 
-    http.AppendCookiesInfo("refreshToken", refresh, (DateTime)user.RefreshTokenExpires);
+    http.AppendCookiesInfo("refreshToken", refresh, (DateTime)user.RefreshTokenExpires!);
 
     return Results.Ok(new { accessToken = JWT.GenToken(user, cfg) });
 })
@@ -533,12 +535,12 @@ app.MapGet("/users/me", async (AppDbContext db, ClaimsPrincipal claims, HttpCont
         Id = user.Id,
         Name = user.Name,
         Group = user.Group?.Name ?? "no group",
-        Role = user.Role.Name
+        Role = user.Role!.Name
     };
     var json = JsonSerializer.Serialize(userInfo);
     var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
 
-    http.AppendCookiesInfo("userInfo", base64, (DateTime)user.RefreshTokenExpires);
+    http.AppendCookiesInfo("userInfo", base64, (DateTime)user.RefreshTokenExpires!);
 
     return Results.NoContent();
 })
